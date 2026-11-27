@@ -1,7 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
   "name": "canon",
-  "description": "Canon: enforce the canonical way. A lockstep-* series of framework-convention plugins (Astro, Vue, Nuxt UI, Tailwind, TypeScript, Echo, sqlc, Fastify, PostgreSQL) that lock Claude onto the latest official APIs, a flow plugin with manual work/commit commands, and plain-chinese for jargon-free Chinese output. Install only the framework plugins your project needs.",
+  "description": "Canon: enforce the canonical way. A lockstep-* series of framework-convention plugins (Astro, Vue, Nuxt UI, Tailwind, TypeScript, Echo, sqlc, Fastify, PostgreSQL) that lock Claude onto the latest official APIs, a flow plugin with work, commit and review commands, and plain-chinese for jargon-free Chinese output. Install only the framework plugins your project needs.",
   "version": "0.6.0",
   "owner": {
     "name": "zhaoJian",
@@ -11,7 +11,7 @@
     {
       "name": "flow",
       "source": "./plugins/flow",
-      "description": "Manual workflow commands: /flow:go (work discipline), /flow:cm (batched, spec-compliant commits), /flow:e2e (profile, plan, review, generate, run, heal, report end-to-end tests) /flow:pin (reproduce a UI bug with a Playwright spec before fixing it) and /flow:vet (fresh-context check of commit messages and new comments against the diff).",
+      "description": "Workflow commands: /flow:go (work discipline), /flow:cm (batched, spec-compliant commits), /flow:e2e (profile, plan, review, generate, run, heal, report end-to-end tests) and /flow:pin (reproduce a UI bug with a Playwright spec before fixing it) are manual-only; /flow:vet (fresh-context check of the commit message and new comments against the diff, plus existing comments the change made untrue and new fallback branches with no caller), /flow:msg (commit message rules) and /flow:oss (screening rules for researching open-source projects) load when relevant.",
       "category": "development"
     },
     {
