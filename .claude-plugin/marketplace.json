@@ -11,7 +11,7 @@
     {
       "name": "flow",
       "source": "./plugins/flow",
-      "description": "Workflow commands: /flow:go (work discipline), /flow:cm (batched, spec-compliant commits), /flow:e2e (profile, plan, review, generate, run, heal, report end-to-end tests) and /flow:pin (reproduce a UI bug with a Playwright spec before fixing it) are manual-only; /flow:vet (fresh-context check of the commit message and new comments against the diff, plus existing comments the change made untrue and new fallback branches with no caller), /flow:msg (commit message rules) and /flow:oss (screening rules for researching open-source projects) load when relevant.",
+      "description": "Workflow commands: /flow:go (work discipline), /flow:cm (batched, spec-compliant commits, optional push), /flow:e2e (profile, plan, review, generate, run, heal, report end-to-end tests) and /flow:pin (reproduce a UI bug with a Playwright spec before fixing it) are manual-only; /flow:ok (check every claim in a plan by running it, reading the code or a primary source), /flow:vet (fresh-context check of the commit message and new comments against the diff, plus existing comments the change made untrue and new fallback branches with no caller), /flow:chk (fresh-context acceptance check of the changes against the task as worded), /flow:msg (commit message rules) and /flow:oss (screening rules for researching open-source projects) load when relevant.",
       "category": "development"
     },
     {
