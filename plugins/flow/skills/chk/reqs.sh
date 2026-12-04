@@ -1,0 +1,136 @@
+#!/bin/sh
+command -v jq >/dev/null 2>&1 || { echo "ERROR: jq is required"; exit 0; }
+
+PROJECTS="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
+
+# Claude 干活时插进来打的话只存成 queued_command 附件，不另存 user 条目；humanTurn 区分真人和后台通知
+PROMPTS='
+def strip_ms: sub("\\.[0-9]+Z$"; "Z");
+def texts: if type == "string" then . else ([.[]? | select(.type == "text") | .text] | join("\n")) end;
+select(.type == "user" or .type == "attachment")
+| (.timestamp | strip_ms | fromdate) as $ts
+| if .type == "attachment" and .attachment.type == "queued_command" and .attachment.humanTurn == true then
+    (.attachment.prompt | texts) as $p
+    | select($p | test("\\S")) | {ts: $ts, text: $p}
+  elif .type == "user" and (.isMeta | not) and (.isCompactSummary | not) then
+    if (.message.content | type) == "string" then
+      .message.content as $c
+      | if ($c | test("^\\s*<command-(name|message)>")) then
+          ($c | capture("<command-name>(?<n>[^<]*)</command-name>").n // "") as $n
+          | ($c | capture("<command-args>(?<a>[\\s\\S]*?)</command-args>").a // "") as $a
+          | select($a | test("\\S")) | {ts: $ts, text: ($n + " " + $a)}
+        elif ($c | test("^\\s*<(task-notification|local-command-|bash-|agent-message)")) then empty
+        elif ($c | startswith("[Request interrupted")) then empty
+        else {ts: $ts, text: $c}
+        end
+    elif (.toolUseResult | type) == "object" and (.toolUseResult.answers | type) == "object" then
+      {ts: $ts, text: ("（回答提问）\n" + ([.toolUseResult.answers | to_entries[] | "问：" + .key + "\n答：" + (.value | tostring)] | join("\n")))}
+    elif (.toolUseResult | type) == "string" and (.toolUseResult | test("the user said:")) then
+      .toolUseResult as $r
+      | if ($r | test("Questions asked:")) then
+          {ts: $ts, text: ("（回答提问，并要求先澄清）\n" + ($r | capture("Questions asked:\\s*(?<q>[\\s\\S]*?)(\\n\\s*Note:|$)").q))}
+        else
+          ($r | capture("the user said:\\s*(?<u>[\\s\\S]*)$").u) as $u
+          | select($u | test("\\S")) | {ts: $ts, text: ("（拒绝操作时的反馈）\n" + $u)}
+        end
+    elif ([.message.content[]? | select(.type == "tool_result")] | length) > 0 then empty
+    else
+      (.message.content | texts) as $t
+      | select(($t | test("\\S")) and ($t | startswith("[Request interrupted") | not))
+      | {ts: $ts, text: $t}
+    end
+  else empty
+  end
+'
+
+session_file() {
+  ls "$PROJECTS"/*/"$1".jsonl 2>/dev/null | head -1
+}
+
+title_of() {
+  jq -r 'select(.type == "ai-title") | .aiTitle' "$1" 2>/dev/null | tail -1
+}
+
+fmt_time() {
+  jq -rn --argjson t "$1" '$t | strflocaltime("%m-%d %H:%M")'
+}
+
+summary_of() {
+  jq -c "$PROMPTS" "$1" 2>/dev/null | jq -rs '
+    if length == 0 then "0\t0\t"
+    else "\(length)\t\(map(.ts) | max)\t\(.[0].text | gsub("\\s+"; " ") | .[0:40])"
+    end'
+}
+
+case "$1" in
+list)
+  [ -n "$2" ] || { echo "ERROR: missing current session id"; exit 0; }
+  cur_id=$2
+  cur=$(session_file "$2")
+  # 会话的第一句话还没写进记录时找不到当前会话文件，只能按 Claude Code 给项目目录起名的规则从当前路径推算
+  if [ -n "$cur" ]; then
+    dir=${cur%/*}
+  elif [ -n "$CLAUDE_CODE_PROJECT_DIR_NAME" ]; then
+    dir="$PROJECTS/$CLAUDE_CODE_PROJECT_DIR_NAME"
+  else
+    for p in "$(pwd)" "$(pwd -P)"; do
+      dir="$PROJECTS/$(printf '%s' "$p" | sed 's/[^A-Za-z0-9-]/-/g')"
+      [ -d "$dir" ] && break
+    done
+  fi
+  [ -d "$dir" ] || { echo "ERROR: transcript directory not found: $dir"; exit 0; }
+  since=$(git log -1 --format=%ct 2>/dev/null)
+  [ -n "$since" ] || since=0
+  if [ "$since" = 0 ]; then
+    echo "上次提交：无"
+  else
+    echo "上次提交：$(fmt_time "$since")"
+  fi
+  if [ -n "$cur" ]; then
+    IFS=$(printf '\t')
+    set -- $(summary_of "$cur")
+    unset IFS
+    printf '当前会话 | %s | 原话 %s 条 | %s | %s\n' "$cur_id" "$1" "$(title_of "$cur")" "$3"
+  else
+    printf '当前会话 | %s | 原话 0 条 | | \n' "$cur_id"
+  fi
+  n=0
+  for f in $(ls -t "$dir"/*.jsonl 2>/dev/null); do
+    [ "$f" = "$cur" ] && continue
+    IFS=$(printf '\t')
+    set -- $(summary_of "$f")
+    unset IFS
+    [ "$1" -gt 0 ] && [ "$2" -gt "$since" ] || continue
+    n=$((n + 1))
+    id=${f##*/}
+    printf '其他会话 | %s | %s | 原话 %s 条 | %s | %s\n' "${id%.jsonl}" "$(fmt_time "$2")" "$1" "$(title_of "$f")" "$3"
+  done
+  [ "$n" -gt 0 ] || echo "其他会话：无"
+  ;;
+dump)
+  shift
+  [ $# -gt 0 ] || { echo "ERROR: missing session id"; exit 0; }
+  # 原话写进文件、只回报路径：调用方看不到原话就没法转述，核对子代理用只读的 cat 读它，不需要额外授权。
+  # 放在 .git 里，因为 cat 读工作目录以外的路径会被 Claude Code 拦下，而 .git 里的文件 git 不跟踪
+  gitdir=$(git rev-parse --absolute-git-dir 2>/dev/null) || { echo "ERROR: not a git repository"; exit 0; }
+  find "$gitdir" -maxdepth 1 -name 'flow-chk.*' -mtime +1 -exec rm -f {} + 2>/dev/null
+  out=$(mktemp "$gitdir/flow-chk.XXXXXX") || { echo "ERROR: cannot create file in $gitdir"; exit 0; }
+  count=0
+  for id in "$@"; do
+    f=$(session_file "$id")
+    if [ -z "$f" ]; then
+      echo "==== 会话 ${id}：找不到记录" >> "$out"
+      continue
+    fi
+    echo "==== 会话 ${id}（$(title_of "$f")）" >> "$out"
+    lines=$(jq -c "$PROMPTS" "$f" 2>/dev/null)
+    [ -n "$lines" ] || continue
+    printf '%s\n' "$lines" | jq -r '"[\(.ts | strflocaltime("%m-%d %H:%M"))] \(.text)"' >> "$out"
+    count=$((count + $(printf '%s\n' "$lines" | wc -l)))
+  done
+  echo "原话 $count 条：$out"
+  ;;
+*)
+  echo "ERROR: usage: reqs.sh list <current-session-id> | reqs.sh dump <session-id>..."
+  ;;
+esac
