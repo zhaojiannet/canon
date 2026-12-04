@@ -110,11 +110,25 @@ list)
 dump)
   shift
   [ $# -gt 0 ] || { echo "ERROR: missing session id"; exit 0; }
-  # 原话写进文件、只回报路径：调用方看不到原话就没法转述，核对子代理用只读的 cat 读它，不需要额外授权。
-  # 放在 .git 里，因为 cat 读工作目录以外的路径会被 Claude Code 拦下，而 .git 里的文件 git 不跟踪
+  # 原话和 diff 写进文件、只回报路径和行数：调用方看不到原话就没法转述；子代理用带 offset/limit 的 Read 分段读，
+  # 一次性的 cat、git diff、不带 offset 的 Read 遇到大输出会被 context-mode 插件换成检索提示，子代理就看不到内容。
+  # 放在 .git 里，因为读工作目录以外的路径要额外授权，而 .git 里的文件 git 不跟踪
   gitdir=$(git rev-parse --absolute-git-dir 2>/dev/null) || { echo "ERROR: not a git repository"; exit 0; }
   find "$gitdir" -maxdepth 1 -name 'flow-chk.*' -mtime +1 -exec rm -f {} + 2>/dev/null
   out=$(mktemp "$gitdir/flow-chk.XXXXXX") || { echo "ERROR: cannot create file in $gitdir"; exit 0; }
+  diff=$(mktemp "$gitdir/flow-chk.XXXXXX") || { echo "ERROR: cannot create file in $gitdir"; exit 0; }
+  # 还没有提交时和空树比，所有文件都算新增
+  base=HEAD
+  git rev-parse --verify -q HEAD >/dev/null || base=$(git hash-object -t tree /dev/null)
+  {
+    echo "==== git status --porcelain"
+    git -c core.quotePath=false status --porcelain
+    echo "==== git diff $base"
+    git -c core.quotePath=false --no-pager diff --no-color "$base"
+    git -c core.quotePath=false ls-files --others --exclude-standard | while IFS= read -r u; do
+      git -c core.quotePath=false --no-pager diff --no-color --no-index -- /dev/null "$u"
+    done
+  } >> "$diff" 2>&1
   count=0
   for id in "$@"; do
     f=$(session_file "$id")
@@ -128,7 +142,8 @@ dump)
     printf '%s\n' "$lines" | jq -r '"[\(.ts | strflocaltime("%m-%d %H:%M"))] \(.text)"' >> "$out"
     count=$((count + $(printf '%s\n' "$lines" | wc -l)))
   done
-  echo "原话 $count 条：$out"
+  echo "原话 $count 条，$(wc -l < "$out" | tr -d ' ') 行：$out"
+  echo "改动 $(git status --porcelain | wc -l | tr -d ' ') 个文件，$(wc -l < "$diff" | tr -d ' ') 行：$diff"
   ;;
 *)
   echo "ERROR: usage: reqs.sh list <current-session-id> | reqs.sh dump <session-id>..."
