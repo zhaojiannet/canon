@@ -3,6 +3,7 @@ command -v jq >/dev/null 2>&1 || { echo "ERROR: jq is required"; exit 0; }
 
 PROJECTS="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
 
+# 提交、审查、切换模型这些命令的参数不是任务；算进原话的话，新会话里只敲 /flow:cm push 也会被当成有任务
 # Claude 干活时插进来打的话只存成 queued_command 附件，不另存 user 条目；humanTurn 区分真人和后台通知
 PROMPTS='
 def strip_ms: sub("\\.[0-9]+Z$"; "Z");
@@ -18,7 +19,7 @@ select(.type == "user" or .type == "attachment")
       | if ($c | test("^\\s*<command-(name|message)>")) then
           ($c | capture("<command-name>(?<n>[^<]*)</command-name>").n // "") as $n
           | ($c | capture("<command-args>(?<a>[\\s\\S]*?)</command-args>").a // "") as $a
-          | select($a | test("\\S")) | {ts: $ts, text: ($n + " " + $a)}
+          | select(($a | test("\\S")) and ($n | test("^/?(flow:(cm|chk|vet)|code-review|model|effort)$") | not)) | {ts: $ts, text: ($n + " " + $a)}
         elif ($c | test("^\\s*<(task-notification|local-command-|bash-|agent-message)")) then empty
         elif ($c | startswith("[Request interrupted")) then empty
         else {ts: $ts, text: $c}
