@@ -95,8 +95,17 @@ list)
   else
     printf '当前会话 | %s | 原话 0 条 | | \n' "$cur_id"
   fi
+  # 会话记录可能有上百个、合计几 GB，全部交给 jq 要几分钟；上次提交之后没写过的文件里不会有新的话，先按修改时间跳过。
+  # 用参照文件加 -nt 比较：macOS 的 find -newermt 认不对带时区的时间，BusyBox 的 find 没有这个选项
+  ref=
+  if [ "$since" != 0 ]; then
+    ref=$(mktemp) || { echo "ERROR: cannot create temp file"; exit 0; }
+    trap 'rm -f "$ref"' EXIT
+    touch -t "$(git log -1 --date=format-local:%Y%m%d%H%M.%S --format=%cd)" "$ref"
+  fi
   n=0
   for f in $(ls -t "$dir"/*.jsonl 2>/dev/null); do
+    [ -z "$ref" ] || [ "$f" -nt "$ref" ] || break
     [ "$f" = "$cur" ] && continue
     IFS=$(printf '\t')
     set -- $(summary_of "$f")
