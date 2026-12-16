@@ -14,15 +14,16 @@ PORT=<入口容器内端口>        # nginx 80；Nuxt dev 3000；Astro dev 4321
 cd <项目根>
 mkdir -p e2e/tests
 grep -qx '/e2e/' .gitignore || printf '\n# e2e 工作区：依赖、账号、报告，不入库\n/e2e/\n' >> .gitignore
+V=$(docker run --rm node:lts-alpine npm view @playwright/test version)
 
 docker run -d --name $P-e2e --init --ipc=host \
   --network container:$ENTRY \
   -v "$PWD/e2e:/work" -w /work \
   --env-file e2e/.env \
   -e BASE_URL=http://localhost:$PORT -e PLAYWRIGHT_HTML_OPEN=never \
-  mcr.microsoft.com/playwright:v1.63.0-noble sleep infinity
+  mcr.microsoft.com/playwright:v$V-noble sleep infinity
 
-docker exec -w /work $P-e2e sh -c 'npm init -y >/dev/null && npm i -D @playwright/test@1.63.0 --no-audit --no-fund'
+docker exec -w /work $P-e2e sh -c "npm init -y >/dev/null && npm i -D @playwright/test@$V --no-audit --no-fund"
 # 装官方 skill 到 e2e/.claude/skills/playwright-cli/，并生成 e2e/.playwright/cli.config.json 指定用自带 chromium
 # （CLI 默认找 Google Chrome，镜像里没有）。Playwright 升级后重跑一次。
 docker exec -w /work $P-e2e npx playwright cli install --skills
@@ -32,7 +33,7 @@ docker exec -w /work $P-e2e npx playwright cli install --skills
 
 每个参数的理由：
 
-- 镜像 tag 必须等于 `@playwright/test` 版本，差一位找不到浏览器。
+- 镜像 tag 必须等于 `@playwright/test` 版本，差一位找不到浏览器。两处都用当场查到的最新版 `$V`，不写死；官方镜像的 `latest`、`noble` 标签停在 2024-08 不再更新，不能拿来代替。
 - `--init`：官方推荐，否则常驻进程变僵尸。
 - `--ipc=host`：官方推荐，否则 Chromium 撑爆 64MB `/dev/shm` 中途崩。
 - `--network container:$ENTRY`：与入口容器共用网络命名空间，`http://localhost:$PORT` 就是被测站。这样绕开 Vite dev server 的 Host 头校验（用 OrbStack 域名或容器名访问 Nuxt dev 会 403 `Blocked request`），不用改项目的 `allowedHosts`。代价：入口容器被重建（不是重启）后，e2e 容器要 `docker rm -f` 再起一次。
