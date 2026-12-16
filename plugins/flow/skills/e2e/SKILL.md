@@ -82,7 +82,8 @@ e2e/
 2. 文件头写 `// spec: plan.md <编号>`；计划里标了 `@critical` 的场景写 `{ tag: '@critical' }`。
 3. 登录走 `auth.setup.ts` + `storageState`，每个角色一份。
 4. 会建数据的场景，在 `afterEach` / `afterAll` 里删掉自己建的数据。
-5. 按模块分批：一批生成完，就按第 4 步跑这一批。
+5. 按 `references/parallel.md` 给会碰共享数据的测试挂锁；用到画像「测试锁」一节没有的锁名，补进去。
+6. 按模块分批：一批生成完，就按第 4 步跑这一批。
 
 ## 3 横切面
 
@@ -94,6 +95,7 @@ e2e/
 2. `<exec> sh -c 'PLAYWRIGHT_JSON_OUTPUT_NAME=run-<日期>-<模块>.json npx playwright test <模块> --reporter=json'`。本次要用的角色在 `playwright/.auth/` 下都有登录态文件时加 `--no-deps`。带 `--no-deps` 的运行有失败，先按 `references/select.md`「复用登录态」重跑失败项，仍失败的才进下一步。
 3. 每条失败用 `--grep` 单跑这一条，按 `references/diagnose.md` 的顺序查清原因，先定性再动手：
    - 测试写错（选择器、等待、断言）→ 改测试，重跑。
+   - 单跑能过、和别的测试一起跑才失败 → 按 `references/parallel.md`「并行引出的失败」补锁，重跑。
    - 环境问题（服务没起、账号登不上、前置数据不在）→ 在三条底线内能解决就解决；解决不了就标「阻塞」写进报告，继续下一条。
    - 应用 bug → 记下复现路径、期望、实际，测试标 `test.fixme('<原因>')`，继续下一条。
    - 分不清是应用有意改了行为（该改测试）还是回归（算应用 bug）→ 按官方 §3.4 停下问我。
@@ -113,7 +115,7 @@ e2e/
 - 外部网关走真实调用；只有 mock 才能测的场景标跳过，写明原因。
 - 只用 Playwright 自带的 chromium。
 - 密码放 `e2e/.env`，spec 里用 `process.env.E2E_*` 读。
-- 全部测试串行（`workers: 1`），写操作之间不互相踩数据。
+- 测试按文件并行；会互相踩数据的测试用测试锁排队，不靠全部串行。规则和已有 `workers: 1` 工作区的迁移见 `references/parallel.md`。
 - 等待用 `references/timing.md` 里的手段。`networkidle`、`sleep`、跳过 `beforeEach` / `afterEach` / `beforeAll` / `afterAll` 都不拿来让测试变绿。
 
 ## 收尾

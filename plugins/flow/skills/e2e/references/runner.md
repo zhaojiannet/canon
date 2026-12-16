@@ -57,7 +57,7 @@ export default defineConfig({
   testDir: './tests',
   forbidOnly: !!process.env.CI,
   retries: 0,
-  workers: 1,                       // 写操作共用一套现有数据，全部测试串行
+  // 不写 workers：默认逻辑核数一半、按文件并行；互相踩数据的测试靠测试锁排队，见 parallel.md
   reporter: 'list',
   use: {
     baseURL: process.env.BASE_URL,
@@ -72,7 +72,7 @@ export default defineConfig({
 })
 ```
 
-只跑 chromium。`workers: 1` 下冒烟层也串行。
+只跑 chromium。
 
 ## 登录态
 

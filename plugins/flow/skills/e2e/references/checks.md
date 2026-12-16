@@ -21,6 +21,9 @@
 // e2e/tests/smoke.spec.ts
 import { test, expect } from '@playwright/test'
 
+// 每条都只读、互不依赖，文件内也并行，见 parallel.md「文件内也并行」
+test.describe.configure({ mode: 'parallel' })
+
 const PAGES: Array<{ path: string; role: 'anon' | 'shop-admin'; expectBlocked?: boolean }> = [
   { path: '/dashboard/login', role: 'anon' },
   { path: '/dashboard/orders', role: 'shop-admin' },
