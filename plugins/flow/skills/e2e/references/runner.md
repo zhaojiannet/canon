@@ -108,7 +108,8 @@ setup('shop admin', async ({ page }) => {
 <exec> npx playwright test --grep "<测试名>"                  # 单跑一条
 <exec> npx playwright test --grep 'dashboard/orders/[^ ]*\.spec\.ts|@critical' --no-deps   # 按改动挑，见 select.md
 <exec> npx playwright test --last-failed                      # 只重跑上一次失败的，会先重新登录
-<exec> sh -c 'PLAYWRIGHT_JSON_OUTPUT_NAME=run-$(date +%F)-<模块>.json npx playwright test <模块> --reporter=json'
+echo "$CLAUDE_CODE_SESSION_ID" > e2e/run-$(date +%F)-<模块>.session   # 状态栏只在本会话显示进度
+<exec> sh -c 'PLAYWRIGHT_JSON_OUTPUT_NAME=run-$(date +%F)-<模块>.json npx playwright test <模块> --reporter=line,json > run-$(date +%F)-<模块>.txt 2>&1'
 <exec> npx playwright cli open <url> / snapshot / fill e5 "x" / click e6 / --raw generate-locator e6
 <exec> npx playwright cli list / close / kill-all
 ```
