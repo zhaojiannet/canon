@@ -13,6 +13,6 @@
 | 需要让某个请求变慢来撞出竞态 | `page.route(url, async route => { ...延迟...; await route.continue() })` | 官方没有专门的竞态示例，这是 `route` 的组合用法；延迟用 Promise 等待另一个请求完成，别写死毫秒 | [mock](https://playwright.dev/docs/mock) |
 | 分段看是哪一步出问题 | `await test.step('名', async () => {...}, { box: true })` | 报告按步显示；`box` 让报错指向调用处 | [class-test](https://playwright.dev/docs/api/class-test#test-step) |
 | 失败时带上日志 | `testInfo.attach('名', { body, contentType })`；`page.consoleMessages()` / `page.pageErrors()`（1.56+） | `path` 与 `body` 二选一 | [class-testinfo](https://playwright.dev/docs/api/class-testinfo#test-info-attach) |
-| 确认复现稳定、修复稳定 | `--repeat-each=<N>` | 本配置 `retries: 0`，失败不会被重试掩盖成通过 | [test-cli](https://playwright.dev/docs/test-cli) |
+| 确认复现稳定、修复稳定 | `--repeat-each=<N>` 加 `--retries=0` | config 里 `retries: 1`，不加 `--retries=0` 时失败会被重试掩盖成通过 | [test-cli](https://playwright.dev/docs/test-cli) |
 
 不用：`page.waitForTimeout()`（官方原话 "Tests that wait for time are inherently flaky"）、`networkidle`、`sleep`。

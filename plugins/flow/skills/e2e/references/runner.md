@@ -56,7 +56,9 @@ import { defineConfig, devices } from '@playwright/test'
 export default defineConfig({
   testDir: './tests',
   forbidOnly: !!process.env.CI,
-  retries: 0,
+  // 失败重试一次，重试通过记为 flaky：进报告，不当场查（SKILL.md 第 4 步）。
+  // 靠同文件前面用例数据的文件要写 mode: 'serial' 才会整组重试，见 parallel.md
+  retries: 1,
   // 不写 workers：默认逻辑核数一半、按文件并行；互相踩数据的测试靠测试锁排队，见 parallel.md
   reporter: 'list',
   use: {
@@ -100,18 +102,32 @@ setup('shop admin', async ({ page }) => {
 - attach 后测试暂停在第一步。**用 `step-over` 逐步走，不用 `resume`**——seed 只有 `goto` 一步时 `resume` 会直接跑完、浏览器关闭。走到「Paused - Close context」就是可探索状态。
 - attach 后每条命令带 `-s=tw-xxxx`。
 - 探索完 `resume` 让测试结束，或 `pkill -f "playwright test"`。一次只开一个 debug 会话。
+- 排队和输出目录按下面「排队与输出目录」里 debug 运行那一条做。
+
+## 排队与输出目录
+
+一个 e2e 容器、一个库可能有几个会话同时在用。别的批次插进来会改掉这批依赖的数据。Playwright 每次开跑还会清空自己的输出目录（`TestConfig.outputDir` 文档原文 "This directory is cleaned at the start"），失败现场和 `--last-failed` 的记录就跟着没了。所以：
+
+- 每条 `npx playwright test` 都套 `flock /work/.run.lock`，整批、单跑、带登录重跑、复跑都算，`--list` 和下面的 debug 运行不用。锁被占着时命令会等，等到前一个运行结束；要等的长运行放后台。
+- 每次运行都有自己的名字 `<批>`，结果文件、进度文件、输出目录都按它起名。整批是 `<日期>-<时分>-<模块>`（如 `2026-12-17-1530-orders`），时分取开跑时间，同一天同一模块再跑、别的会话跑同一模块都不会重名。同一批后面的运行在后面加后缀：带登录重跑 `<批>-relogin`，单跑 `<批>-grep-<用例编号>`，第 4 步的复跑 `<批>-rerun`。
+- 重跑上一次失败的用 `--last-failed --last-failed-file=results/<上一次的名字>/.last-run.json --output=results/<这一次的名字>`。实测 1.66.0：这样只跑上一次失败的，上一次的输出目录原样保留；不带 `--last-failed-file` 时它读的是 `--output` 目录里的 `.last-run.json`，那个目录没有这个文件就会把全部用例跑一遍。
+- 别不带 `--output` 跑：默认目录 `test-results/` 是大家共用的。
+- `--debug=cli`（seed 探索、diagnose.md 第 4 步）不套 `flock`：调试停着的时候会一直占着锁，挡住别的会话。开之前跑 `<exec> flock -n /work/.run.lock true`，返回非 0 说明有人在跑，等它跑完再开；用 `--output=results/debug`。
 
 ## 常用命令
 
 ```bash
-<exec> npx playwright test tests/dashboard/orders            # 跑一个模块
-<exec> npx playwright test --grep "<测试名>"                  # 单跑一条
-<exec> npx playwright test --grep 'dashboard/orders/[^ ]*\.spec\.ts|@critical' --no-deps   # 按改动挑，见 select.md
-<exec> npx playwright test --last-failed                      # 只重跑上一次失败的，会先重新登录
-echo "$CLAUDE_CODE_SESSION_ID" > e2e/run-$(date +%F)-<模块>.session   # 状态栏只在本会话显示进度
-<exec> sh -c 'PLAYWRIGHT_JSON_OUTPUT_NAME=run-$(date +%F)-<模块>.json npx playwright test <模块> --reporter=line,json > run-$(date +%F)-<模块>.txt 2>&1'
+B=$(date +%F-%H%M)-<模块>   # 整批的名字；带登录重跑、单跑、复跑在它后面加后缀
+echo "$CLAUDE_CODE_SESSION_ID" > e2e/run-$B.session   # 状态栏只在本会话显示进度
+<exec> flock /work/.run.lock sh -c "PLAYWRIGHT_JSON_OUTPUT_NAME=run-$B.json npx playwright test <模块> --output=results/$B --reporter=line,json > run-$B.txt 2>&1"
+<exec> flock /work/.run.lock npx playwright test --grep "<测试名>" --output=results/$B-grep-<用例编号>      # 单跑一条
+<exec> flock /work/.run.lock npx playwright test --last-failed --last-failed-file=results/$B/.last-run.json --output=results/$B-relogin   # 只重跑这一批失败的，会先重新登录
+<exec> npx playwright test --grep 'dashboard/orders/[^ ]*\.spec\.ts|@critical' --list   # 按改动挑，先看选中多少条，见 select.md
+<exec> sh -c 'curl -s -o /dev/null -w "%{http_code}\n" "$BASE_URL"'   # 开跑前查入口，在 e2e 容器里查，和测试看到的是同一个地址
 <exec> npx playwright cli open <url> / snapshot / fill e5 "x" / click e6 / --raw generate-locator e6
 <exec> npx playwright cli list / close / kill-all
 ```
 
-失败现场在 `e2e/test-results/<用例>/`：`error-context.md` 和 `trace.zip`。agent 用 `<exec> npx playwright trace ...` 在命令行读（顺序见 `diagnose.md`）；人要看就在宿主机浏览器打开 https://trace.playwright.dev 把 `trace.zip` 拖进去。
+带登录重跑和复跑要进报告、要当下一次的比对基线，也照整批那一行写 json、txt、session，只把 `$B` 换成带后缀的名字。
+
+失败现场在 `e2e/results/<名字>/<用例>/`：`error-context.md` 和 `trace.zip`，重试过的还有 `<用例>-retry1/`。agent 用 `<exec> npx playwright trace ...` 在命令行读（顺序见 `diagnose.md`）；人要看就在宿主机浏览器打开 https://trace.playwright.dev 把 `trace.zip` 拖进去。
